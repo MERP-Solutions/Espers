@@ -2,15 +2,26 @@ Espers [ESP] 2016-2025 integration/staging tree
 ===============================================
 
 
+Project Status
+-------------------------
+This repository is a community-maintained continuation of
+[CryptoCoderz/Espers](https://github.com/CryptoCoderz/Espers). Feature development
+upstream has been quiet since October 2024. The aim here is to keep the existing
+Espers chain usable: builds that work on current systems, downloadable binaries,
+and bug fixes. Changes that affect consensus are only made with prior testing and
+advance notice to the community.
+
+
 Project Website
 -------------------------
-https://espers.io/
+https://espers.io/ (may be unavailable)
 
 
 Navigation of these documents
 --------------------------
 - General Readme (You are here)
-- [Latest Releases](https://github.com/CryptoCoderz/Espers/releases)
+- [Community Releases](https://github.com/MERP-Solutions/Espers/releases)
+- [Upstream Releases (historical)](https://github.com/CryptoCoderz/Espers/releases)
 - [Features/Specifications](doc/README.md)
 - [Installation Guide](INSTALL.md)
 - [Asset Attributions](doc/assets-attribution.md)
@@ -47,6 +58,18 @@ than we can review, build, and test on short notice. Please be patient and help 
 other people's pull requests and our test builds as they become available.
 Remember this is a security-critical project where any mistake might cost people
 the loss of their Espers which is something we strive to prevent at all costs.
+
+### Automated Builds
+
+Every push and pull request is built by GitHub Actions
+([workflow](.github/workflows/build.yml)): the daemon and the Qt wallet for Linux
+x86_64, against Berkeley DB 6.2.32 so that existing `wallet.dat` files keep
+working. The daemon is then started offline and checked by
+[contrib/ci/smoke-test.sh](contrib/ci/smoke-test.sh).
+
+To publish binaries, push a tag that starts with `v` (for example `v0.8.9.1-c1`).
+The workflow attaches the archives and their SHA-256 files to a *draft* release,
+which a maintainer reviews and publishes.
 
 ### Automated Testing
 

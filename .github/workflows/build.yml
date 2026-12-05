@@ -1,0 +1,133 @@
+name: Build
+
+# Builds the Espers daemon and Qt wallet for Linux on every push and pull
+# request, and attaches the binaries to a *draft* GitHub release when a tag
+# starting with "v" is pushed. A maintainer reviews and publishes the draft.
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # wallet.dat files are not portable between Berkeley DB versions. Official
+  # Espers builds use 6.2.32, so release binaries must use exactly that.
+  BDB_VERSION: 6.2.32
+  BDB_PREFIX: /usr/local/BerkeleyDB.6.2
+
+jobs:
+  linux:
+    name: Linux x86_64 (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tools/genbuild.sh uses git describe
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          # libdb-dev / libdb++-dev are deliberately NOT installed: the distro
+          # ships Berkeley DB 5.3, which must not leak into the build.
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config binutils \
+            libssl-dev libboost-all-dev zlib1g-dev libgmp-dev \
+            libminiupnpc-dev libqrencode-dev \
+            qtbase5-dev qttools5-dev qttools5-dev-tools qt5-qmake
+
+      - name: Cache Berkeley DB
+        id: bdb-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/bdb
+          key: bdb-${{ env.BDB_VERSION }}-${{ matrix.os }}-static-pic-v1
+
+      - name: Build Berkeley DB ${{ env.BDB_VERSION }}
+        if: steps.bdb-cache.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          # Same source the upstream build guides use (doc/build-unix.md).
+          # TODO(maintainer): pin a SHA-256 for this tarball once verified.
+          curl -fsSL --retry 3 -o db.tar.gz \
+            "https://download.oracle.com/berkeley-db/db-${BDB_VERSION}.NC.tar.gz"
+          tar xzf db.tar.gz
+          cd "db-${BDB_VERSION}.NC/build_unix"
+          ../dist/configure --enable-cxx --disable-shared --with-pic --prefix="$HOME/bdb"
+          make -j"$(nproc)"
+          make install
+
+      - name: Link Berkeley DB into the path the build files expect
+        run: sudo ln -sfn "$HOME/bdb" "$BDB_PREFIX"
+
+      - name: Build daemon (Espersd)
+        working-directory: src
+        run: |
+          chmod +x leveldb/build_detect_platform
+          make -j"$(nproc)" -f makefile/makefile.unix USE_UPNP=- STATIC=1 \
+            BDB_INCLUDE_PATH="$BDB_PREFIX/include" BDB_LIB_PATH="$BDB_PREFIX/lib"
+
+      - name: Smoke-test daemon
+        run: contrib/ci/smoke-test.sh src/Espersd "$BDB_VERSION"
+
+      - name: Build Qt wallet (Espers-fractal-qt)
+        run: |
+          qmake Espers-qt.pro "USE_UPNP=1" "USE_QRCODE=1"
+          make -j"$(nproc)"
+
+      - name: Package
+        id: package
+        run: |
+          VERSION="$(git describe --tags --always --dirty)"
+          NAME="espers-${VERSION}-linux-x86_64-${{ matrix.os }}"
+          mkdir -p "dist/$NAME"
+          cp src/Espersd Espers-fractal-qt COPYING "dist/$NAME/"
+          strip "dist/$NAME/Espersd" "dist/$NAME/Espers-fractal-qt"
+          cp contrib/ci/README-binaries.txt "dist/$NAME/README.txt"
+          tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
+          (cd dist && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: linux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --title "Espers $TAG" \
+            --generate-notes
