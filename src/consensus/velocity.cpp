@@ -25,7 +25,11 @@ int VelocityI(int nHeight)
 bool Velocity_check(int nHeight)
 {
     LogPrintf("Checking for Velocity on block %u: ",nHeight);
-    if(VelocityI(nHeight) >= VELOCITY_HEIGHT[nHeight])
+    // The Velocity parameter arrays hold a single set of values. They used to be
+    // indexed with the block height, which reads far outside the array; optimizing
+    // compilers happen to fold that to element 0. Use element 0 explicitly so the
+    // result no longer depends on compiler and optimization level.
+    if(VelocityI(nHeight) >= VELOCITY_HEIGHT[0])
     {
         LogPrintf("Velocity is currently Enabled\n");
         return true;
@@ -50,7 +54,9 @@ bool Velocity(CBlockIndex* prevBlock, CBlock* block, bool fFactor_tx)
     int64_t SYScrntstamp = 0;
     int64_t SYSbaseStamp = 0;
     int nHeight = prevBlock->nHeight+1;
-    int i = VelocityI(nHeight);
+    // Updates the factoring toggle; the parameter arrays have one set (see Velocity_check)
+    VelocityI(nHeight);
+    int i = 0;
     // Set stanard values
     TXrate = block->GetBlockTime() - prevBlock->GetBlockTime();
     TXstampC = block->nTime;

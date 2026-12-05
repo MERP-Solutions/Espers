@@ -61,12 +61,14 @@ namespace Checkpoints
         (1134000,                 uint256("0x0000000300883daacce5afc680baf2f4c13ba11c7f5d4fc363f14dabe8490204"))
     ;
 
-    // TestNet has no checkpoints
+    // TestNet and RegTest have no checkpoints. MainNet checkpoints must only be
+    // used on MainNet: RegTest is not "TestNet()", so it used to inherit them and
+    // reject its own block at the first checkpoint height.
     static MapCheckpoints mapCheckpointsTestnet;
 
     bool CheckHardened(int nHeight, const uint256& hash)
     {
-        MapCheckpoints& checkpoints = (TestNet() ? mapCheckpointsTestnet : mapCheckpoints);
+        MapCheckpoints& checkpoints = (Params().NetworkID() == CChainParams::MAIN ? mapCheckpoints : mapCheckpointsTestnet);
 
         MapCheckpoints::const_iterator i = checkpoints.find(nHeight);
         if (i == checkpoints.end()) return true;
@@ -75,7 +77,7 @@ namespace Checkpoints
 
     int GetTotalBlocksEstimate()
     {
-        MapCheckpoints& checkpoints = (TestNet() ? mapCheckpointsTestnet : mapCheckpoints);
+        MapCheckpoints& checkpoints = (Params().NetworkID() == CChainParams::MAIN ? mapCheckpoints : mapCheckpointsTestnet);
 
         if (checkpoints.empty())
             return 0;
@@ -84,7 +86,7 @@ namespace Checkpoints
 
     CBlockIndex* GetLastCheckpoint(const std::map<uint256, CBlockIndex*>& mapBlockIndex)
     {
-        MapCheckpoints& checkpoints = (TestNet() ? mapCheckpointsTestnet : mapCheckpoints);
+        MapCheckpoints& checkpoints = (Params().NetworkID() == CChainParams::MAIN ? mapCheckpoints : mapCheckpointsTestnet);
 
         BOOST_REVERSE_FOREACH(const MapCheckpoints::value_type& i, checkpoints)
         {

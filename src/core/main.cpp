@@ -1916,13 +1916,23 @@ bool static Reorganize(CTxDB& txdb, CBlockIndex* pindexNew)
     }
 
 
+    // Who may authorize a reorganize beyond the single-block forward case:
+    //  - a registered Demi-node that relayed the block, or a back-to-block call
+    //  - ordinary peers, when the operator allowed it (demireorgtype=1) or when
+    //    there is no Demi-node to defer to (system disabled, or no registered
+    //    Demi-node connected). Without that failover a node whose branch lost
+    //    could never leave it once the Demi-nodes are unreachable.
+    // Peer-authorized reorgs are still bounded by the rolling checkpoint below.
+    bool fDemiAuthorized = (fDemiPeerRelay(GetRelayPeerAddr) && fDemiNodes) || fRollBackCall;
+    bool fPeerAuthorized = (PEER_REORG_TYPE == 1) || !DemiAuthorityActive();
+
     // Ensure reorganize direction sanity
     if (fMergeReverse) {
         // Only allow reverse reorgs from Demi-nodes
         // (Override for back-to-block and demi-reorg-type commands)
-        if((fDemiPeerRelay(GetRelayPeerAddr) && fDemiNodes) || fRollBackCall) {
+        if(fDemiAuthorized) {
             LogPrintf("Reorganize() : Authorized a Demi-node reverse-reorganize, now executing...\n");
-        } else if(PEER_REORG_TYPE == 1) {
+        } else if(fPeerAuthorized) {
             LogPrintf("Reorganize() : Authorized a Peer reverse-reorganize, now executing...\n");
         } else {
             return error("Reorganize() : Denied a reverse-reorganize - Not authorized! \n");
@@ -1933,7 +1943,7 @@ bool static Reorganize(CTxDB& txdb, CBlockIndex* pindexNew)
     if (nMergeDepth > BLOCK_REORG_MAX_DEPTH) {
         // Only allow deep reorgs from Demi-nodes or during back-to-block
         // TODO: allow override as set in config file
-        if ((fDemiPeerRelay(GetRelayPeerAddr) && fDemiNodes) || fRollBackCall) {
+        if (fDemiAuthorized) {
             nReorgMax -= BLOCK_REORG_OVERRIDE_DEPTH;
             if (nMergeDepth > BLOCK_REORG_THRESHOLD) {
                 // Back-to-block bypasses normal threshold as it might not be set
@@ -1944,6 +1954,10 @@ bool static Reorganize(CTxDB& txdb, CBlockIndex* pindexNew)
                     return error("Reorganize() : Threshold depth exceeded \n");
                 }
             }
+        } else if (fPeerAuthorized) {
+            // No Demi-node to arbitrate: follow the branch with the most chain trust.
+            // The rolling checkpoint check below still rejects forks that are too old.
+            LogPrintf("Reorganize() : Authorized a Peer reorganize across %d blocks of height, now executing...\n", (int)nMergeDepth);
         } else {
             return error("Reorganize() : Maximum depth exceeded \n");
         }
@@ -2372,11 +2386,25 @@ bool CBlock::AddToBlockIndex(unsigned int nFile, unsigned int nBlockPos, const u
     return true;
 }
 
-// Relay newly generated block, but don't accept it... Let network consensus decide
+// Hand a newly generated block to the network.
+//
+// With a registered Demi-node connected the block is relayed to the Demi-node(s)
+// only and not accepted locally: the Demi-nodes decide and the block comes back
+// through normal relay. Without one (Demi-node system disabled, or none of the
+// registered Demi-nodes reachable) there is nobody to decide, so the block is
+// validated and accepted locally like a block received from a peer, which also
+// announces it to all connected peers. Peers accept "block" messages from any
+// node, so this needs no change on their side.
 bool NewBlockRelay(CBlock* pblock)
 {
+    LOCK(cs_main);
+
     // Verify we meet basic parameters
-    int64_t elapseTime = pblock->GetBlockTime() - mapBlockIndex[pblock->hashPrevBlock]->GetBlockTime();
+    map<uint256, CBlockIndex*>::iterator miPrev = mapBlockIndex.find(pblock->hashPrevBlock);
+    if (miPrev == mapBlockIndex.end()) {
+        return error("NewBlockRelay() : previous block of newly generated block is unknown \n");
+    }
+    int64_t elapseTime = pblock->GetBlockTime() - miPrev->second->GetBlockTime();
     if (elapseTime < BLOCK_SPACING_MIN) {
         return error("NewBlockRelay() : newly generated block failed to meet parameters \n");
     }
@@ -2387,27 +2415,40 @@ bool NewBlockRelay(CBlock* pblock)
     bool relayFail = true;
 
     // Relay New Block
-    int nBlockEstimate = Checkpoints::GetTotalBlocksEstimate();
-    LOCK(cs_vNodes);
-    for(CNode* pnode : vNodes) {
-        if (nRelayHeight > (pnode->nStartingHeight != -1 ? pnode->nStartingHeight - 5 : nBlockEstimate)) {
-            // Only relay to DemiNodes, this further prevents chain splitting
-            if (fDemiPeerRelay(pnode->addrName) && fDemiNodes) {
-                pnode->PushMessage("block", *pblock);
-                LogPrintf("NewBlockRelay() : Relayed Block: %s, To Node: %s \n", hashBlock.ToString(), pnode->addrName );
-                relayFail = false;
+    if (DemiAuthorityActive()) {
+        int nBlockEstimate = Checkpoints::GetTotalBlocksEstimate();
+        LOCK(cs_vNodes);
+        for(CNode* pnode : vNodes) {
+            if (nRelayHeight > (pnode->nStartingHeight != -1 ? pnode->nStartingHeight - 5 : nBlockEstimate)) {
+                // Only relay to DemiNodes, this further prevents chain splitting
+                if (fDemiPeerRelay(pnode->addrName)) {
+                    pnode->PushMessage("block", *pblock);
+                    LogPrintf("NewBlockRelay() : Relayed Block: %s, To Node: %s \n", hashBlock.ToString(), pnode->addrName );
+                    relayFail = false;
+                }
             }
         }
+
+        // Return success if relayed to a Demi-node
+        if (relayFail == false) {
+            return true;
+        }
+
+        // A Demi-node is connected but is ahead of us: we are not synced, do not
+        // create a private branch.
+        return error("NewBlockRelay() : newly generated block relay failed (Are we synced?) \n");
     }
 
-    // Return success if relayed to a peer/node
-    if (relayFail == false) {
-        return true;
+    // Demi-node failover: accept locally and announce to all peers
+    LogPrintf("NewBlockRelay() : no Demi-node available, accepting block %s locally and announcing it to peers \n", hashBlock.ToString());
+    if (pblock->hashPrevBlock != hashBestChain) {
+        return error("NewBlockRelay() : newly generated block is stale \n");
+    }
+    if (!ProcessBlock(NULL, pblock)) {
+        return error("NewBlockRelay() : newly generated block was not accepted \n");
     }
 
-    // Fail if we can't relay
-    return error("NewBlockRelay() : newly generated block relay failed (Are we synced?) \n");
-
+    return true;
 }
 
 bool CBlock::CheckBlock(bool fCheckPOW, bool fCheckMerkleRoot, bool fCheckSig) const
@@ -4538,7 +4579,9 @@ bool SyncSelectStart(CNode* pnodepeer) {
             // the Demi-node documentation for more information.
             //
             pnodepeer->fStartSync = false;
-            if(!fDemiNodes) {
+            if(!DemiAuthorityActive()) {
+                // Demi-node system disabled, or none of the registered Demi-nodes
+                // is connected: standard failover, sync from this peer.
                 PushGetBlocks(pnodepeer, pindexBest, uint256(0));
                 return true;
             } else {

@@ -27,6 +27,36 @@ bool fDemiPeerRelay(std::string peerAddr)
     return false;
 }
 
+bool IsRegisteredDemi(const std::string& peerAddr)
+{
+    for(const std::string& DemiRegList : vecRegisteredDemiNodes) {
+        if(peerAddr == DemiRegList) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool DemiAuthorityActive()
+{
+    // Demi-node system switched off: nothing to defer to
+    if(!fDemiNodes) {
+        return false;
+    }
+
+    LOCK(cs_vNodes);
+    for(CNode* pnode : vNodes) {
+        // Skip obsolete, half-open and closing connections
+        if(pnode->nVersion < DEMINODE_VERSION || !pnode->fSuccessfullyConnected || pnode->fDisconnect) {
+            continue;
+        }
+        if(IsRegisteredDemi(pnode->addrName)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void DemiDataRequestHandler(std::string peerAddr, bool fDemiFetched, bool fDemiSingleShot, const CInv dinv) {
     // Node data Lock
     LOCK(cs_vNodes);
