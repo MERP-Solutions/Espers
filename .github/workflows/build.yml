@@ -90,7 +90,14 @@ jobs:
       - name: Package
         id: package
         run: |
-          VERSION="$(git describe --tags --always --dirty)"
+          # Tag builds are named after the tag. Other builds take the version
+          # from the source: the newest git tag is not the newest code version.
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="$GITHUB_REF_NAME"
+          else
+            CLIENT="$(awk '/#define CLIENT_VERSION_(MAJOR|MINOR|REVISION|BUILD) /{printf "%s%s", sep, $3; sep="."}' src/consensus/clientversion.h)"
+            VERSION="v${CLIENT}-g${GITHUB_SHA::7}"
+          fi
           NAME="espers-${VERSION}-linux-x86_64-${{ matrix.os }}"
           mkdir -p "dist/$NAME"
           cp src/Espersd Espers-fractal-qt COPYING "dist/$NAME/"
