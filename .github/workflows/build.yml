@@ -82,6 +82,15 @@ jobs:
       - name: Smoke-test daemon
         run: contrib/ci/smoke-test.sh src/Espersd "$BDB_VERSION"
 
+      # Private regtest network on localhost; slow because the stake thread
+      # sleeps in whole minutes, so run it on one platform only.
+      - name: Functional tests (regtest)
+        if: matrix.os == 'ubuntu-24.04'
+        timeout-minutes: 45
+        env:
+          ESPERSD: src/Espersd
+        run: python3 contrib/ci/functional/test_network_recovery.py
+
       - name: Build Qt wallet (Espers-fractal-qt)
         run: |
           qmake Espers-qt.pro "USE_UPNP=1" "USE_QRCODE=1"
