@@ -4,16 +4,15 @@
 # Used by .github/workflows/build.yml and usable by hand:
 #
 #   pacman -S --needed base-devel perl zip \
-#       mingw-w64-ucrt-x86_64-gcc \
-#       mingw-w64-ucrt-x86_64-qrencode mingw-w64-ucrt-x86_64-miniupnpc \
+#       mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-miniupnpc \
 #       mingw-w64-ucrt-x86_64-qt5-static mingw-w64-ucrt-x86_64-qt5-tools
-#   contrib/ci/windows/build.sh deps      # OpenSSL, Boost and Berkeley DB, once
+#   contrib/ci/windows/build.sh deps      # OpenSSL, Boost, Berkeley DB, qrencode: once
 #   contrib/ci/windows/build.sh daemon    # src/Espersd.exe
 #   contrib/ci/windows/build.sh qt        # release/Espers-fractal-qt.exe
 #
-# qrencode, miniupnpc and a static Qt 5 come from MSYS2. Three libraries are
-# built from source into $ESPERS_DEPS (default: ./.deps), because MSYS2 only
-# ships the newest release of everything:
+# miniupnpc and a static Qt 5 come from MSYS2. The other libraries are built
+# from source into $ESPERS_DEPS (default: ./.deps):
+#   - qrencode: MSYS2 has no static library of it;
 #   - OpenSSL 3.5 LTS: the code and Boost 1.83 do not build against OpenSSL 4;
 #   - Boost 1.83: the code targets Boost 1.74 - 1.83;
 #   - Berkeley DB 6.2.32, the version of earlier Espers releases, because
@@ -23,6 +22,7 @@ set -euo pipefail
 OPENSSL_VERSION="${OPENSSL_VERSION:-3.5.10}"
 BOOST_VERSION="${BOOST_VERSION:-1.83.0}"
 BDB_VERSION="${BDB_VERSION:-6.2.32}"
+QRENCODE_VERSION="${QRENCODE_VERSION:-4.1.1}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 DEPS="${ESPERS_DEPS:-$ROOT/.deps}"
 JOBS="${JOBS:-$(nproc)}"
@@ -100,6 +100,29 @@ build_bdb() {
     cd "$DEPS" && rm -rf "src/$dir" src/db.tar.gz
 }
 
+build_qrencode() {
+    if [ -f "$DEPS/qrencode/lib/libqrencode.a" ]; then
+        echo "qrencode already built"; return
+    fi
+    local dir="libqrencode-${QRENCODE_VERSION}"
+    local v=(${QRENCODE_VERSION//./ })
+    mkdir -p "$DEPS/src" && cd "$DEPS/src"
+    curl -fsSL --retry 3 -o qrencode.tar.gz \
+        "https://github.com/fukuchi/libqrencode/archive/refs/tags/v${QRENCODE_VERSION}.tar.gz"
+    tar xzf qrencode.tar.gz
+    cd "$dir"
+    # Nine C files; the same definitions its CMake build passes
+    gcc -O2 -std=gnu11 -c \
+        -DSTATIC_IN_RELEASE=static -DHAVE_STRDUP=1 \
+        -DMAJOR_VERSION="${v[0]}" -DMINOR_VERSION="${v[1]}" -DMICRO_VERSION="${v[2]}" \
+        -DVERSION="\"${QRENCODE_VERSION}\"" \
+        bitstream.c mask.c mmask.c mqrspec.c qrencode.c qrinput.c qrspec.c rsecc.c split.c
+    mkdir -p "$DEPS/qrencode/lib" "$DEPS/qrencode/include"
+    ar rcs "$DEPS/qrencode/lib/libqrencode.a" ./*.o
+    cp qrencode.h "$DEPS/qrencode/include/"
+    cd "$DEPS" && rm -rf "src/$dir" src/qrencode.tar.gz
+}
+
 build_daemon() {
     cd "$ROOT/src"
     make -j"$JOBS" -f makefile/makefile.mingw \
@@ -131,13 +154,13 @@ build_qt() {
         "BDB_INCLUDE_PATH=$deps/bdb/include" "BDB_LIB_PATH=$deps/bdb/lib" \
         "OPENSSL_INCLUDE_PATH=$deps/openssl/include" "OPENSSL_LIB_PATH=$deps/openssl/lib" \
         "MINIUPNPC_INCLUDE_PATH=$sys/include" "MINIUPNPC_LIB_PATH=$sys/lib" \
-        "QRENCODE_INCLUDE_PATH=$sys/include" "QRENCODE_LIB_PATH=$sys/lib"
+        "QRENCODE_INCLUDE_PATH=$deps/qrencode/include" "QRENCODE_LIB_PATH=$deps/qrencode/lib"
     make -j"$JOBS"
     ls -l release/Espers-fractal-qt.exe
 }
 
 case "${1:-}" in
-    deps)   build_openssl; build_boost; build_bdb ;;
+    deps)   build_openssl; build_boost; build_bdb; build_qrencode ;;
     daemon) build_daemon ;;
     qt)     build_qt ;;
     *)      echo "usage: $0 deps|daemon|qt" >&2; exit 1 ;;

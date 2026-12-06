@@ -133,6 +133,7 @@ jobs:
     env:
       OPENSSL_VERSION: 3.5.10
       BOOST_VERSION: 1.83.0
+      QRENCODE_VERSION: 4.1.1
     steps:
       - name: Keep Unix line endings
         shell: pwsh
@@ -151,23 +152,22 @@ jobs:
             perl
             zip
             mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-qrencode
             mingw-w64-ucrt-x86_64-miniupnpc
             mingw-w64-ucrt-x86_64-qt5-static
             mingw-w64-ucrt-x86_64-qt5-tools
 
-      - name: Restore OpenSSL, Boost and Berkeley DB
+      - name: Restore built libraries
         id: deps-cache
         uses: actions/cache/restore@v4
         with:
           path: .deps
-          key: win-ucrt64-openssl-${{ env.OPENSSL_VERSION }}-boost-${{ env.BOOST_VERSION }}-bdb-${{ env.BDB_VERSION }}-v1
+          key: win-ucrt64-openssl-${{ env.OPENSSL_VERSION }}-boost-${{ env.BOOST_VERSION }}-bdb-${{ env.BDB_VERSION }}-qrencode-${{ env.QRENCODE_VERSION }}-v1
 
-      - name: Build OpenSSL ${{ env.OPENSSL_VERSION }}, Boost ${{ env.BOOST_VERSION }} and Berkeley DB ${{ env.BDB_VERSION }}
+      - name: Build OpenSSL ${{ env.OPENSSL_VERSION }}, Boost ${{ env.BOOST_VERSION }}, Berkeley DB ${{ env.BDB_VERSION }}, qrencode ${{ env.QRENCODE_VERSION }}
         run: contrib/ci/windows/build.sh deps
 
       # Saved right away so a failure further down does not throw the libraries away
-      - name: Save OpenSSL, Boost and Berkeley DB
+      - name: Save built libraries
         if: steps.deps-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
