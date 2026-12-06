@@ -148,6 +148,7 @@ jobs:
           update: true
           install: >-
             base-devel
+            perl
             zip
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-qrencode

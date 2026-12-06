@@ -3,7 +3,7 @@
 #
 # Used by .github/workflows/build.yml and usable by hand:
 #
-#   pacman -S --needed base-devel zip \
+#   pacman -S --needed base-devel perl zip \
 #       mingw-w64-ucrt-x86_64-gcc \
 #       mingw-w64-ucrt-x86_64-qrencode mingw-w64-ucrt-x86_64-miniupnpc \
 #       mingw-w64-ucrt-x86_64-qt5-static mingw-w64-ucrt-x86_64-qt5-tools
