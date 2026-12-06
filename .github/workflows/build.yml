@@ -187,8 +187,26 @@ jobs:
           echo "$FOUND"
           [ "$FOUND" = "Berkeley DB ${BDB_VERSION}:" ]
 
+      # Mines a few regtest blocks and restarts: exercises the wallet and block
+      # databases and the RPC server on Windows.
+      - name: Regtest smoke test
+        shell: pwsh
+        env:
+          ESPERSD: src/Espersd.exe
+        run: python contrib/ci/functional/smoke_regtest.py
+
       - name: Build Qt wallet (Espers-fractal-qt.exe)
         run: contrib/ci/windows/build.sh qt
+
+      - name: Check that both programs are self-contained
+        run: |
+          # Only DLLs that are part of Windows may be imported
+          for exe in src/Espersd.exe release/Espers-fractal-qt.exe; do
+            IMPORTS="$(objdump -p "$exe" | grep 'DLL Name' | awk '{print tolower($3)}' | sort -u)"
+            echo "$exe imports: $(echo $IMPORTS)"
+            BAD="$(echo "$IMPORTS" | grep -E '^(lib|qt5|msys-|zlib|icu)' || true)"
+            if [ -n "$BAD" ]; then echo "not part of Windows: $BAD"; exit 1; fi
+          done
 
       - name: Package
         id: package
