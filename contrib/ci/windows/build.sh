@@ -4,21 +4,23 @@
 # Used by .github/workflows/build.yml and usable by hand:
 #
 #   pacman -S --needed base-devel zip \
-#       mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-openssl \
+#       mingw-w64-ucrt-x86_64-gcc \
 #       mingw-w64-ucrt-x86_64-qrencode mingw-w64-ucrt-x86_64-miniupnpc \
 #       mingw-w64-ucrt-x86_64-qt5-static mingw-w64-ucrt-x86_64-qt5-tools
-#   contrib/ci/windows/build.sh deps      # Boost and Berkeley DB, once
+#   contrib/ci/windows/build.sh deps      # OpenSSL, Boost and Berkeley DB, once
 #   contrib/ci/windows/build.sh daemon    # src/Espersd.exe
 #   contrib/ci/windows/build.sh qt        # release/Espers-fractal-qt.exe
 #
-# OpenSSL, qrencode, miniupnpc and a static Qt 5 come from MSYS2. Boost and
-# Berkeley DB are built from source into $ESPERS_DEPS (default: ./.deps):
-#   - Boost is pinned because the code targets Boost 1.74 - 1.83 and MSYS2
-#     ships the newest release;
-#   - Berkeley DB must be 6.2.32, the version of earlier Espers releases,
-#     because wallet.dat files are not portable between versions.
+# qrencode, miniupnpc and a static Qt 5 come from MSYS2. Three libraries are
+# built from source into $ESPERS_DEPS (default: ./.deps), because MSYS2 only
+# ships the newest release of everything:
+#   - OpenSSL 3.5 LTS: the code and Boost 1.83 do not build against OpenSSL 4;
+#   - Boost 1.83: the code targets Boost 1.74 - 1.83;
+#   - Berkeley DB 6.2.32, the version of earlier Espers releases, because
+#     wallet.dat files are not portable between versions.
 set -euo pipefail
 
+OPENSSL_VERSION="${OPENSSL_VERSION:-3.5.10}"
 BOOST_VERSION="${BOOST_VERSION:-1.83.0}"
 BDB_VERSION="${BDB_VERSION:-6.2.32}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -39,6 +41,22 @@ boost_suffix() {
     lib="$(ls "$DEPS"/boost/lib/libboost_system*.a | head -n 1)"
     lib="$(basename "$lib" .a)"
     echo "${lib#libboost_system}"
+}
+
+build_openssl() {
+    if [ -f "$DEPS/openssl/lib/libcrypto.a" ]; then
+        echo "OpenSSL already built"; return
+    fi
+    local dir="openssl-${OPENSSL_VERSION}"
+    mkdir -p "$DEPS/src" && cd "$DEPS/src"
+    curl -fsSL --retry 3 -o openssl.tar.gz \
+        "https://github.com/openssl/openssl/releases/download/${dir}/${dir}.tar.gz"
+    tar xzf openssl.tar.gz
+    cd "$dir"
+    ./Configure mingw64 no-shared no-tests no-docs --prefix="$DEPS/openssl" --openssldir="$DEPS/openssl/ssl" --libdir=lib
+    make -j"$JOBS" build_sw
+    make install_sw
+    cd "$DEPS" && rm -rf "src/$dir" src/openssl.tar.gz
 }
 
 build_boost() {
@@ -89,7 +107,7 @@ build_daemon() {
         BOOST_LIB_SUFFIX="$(boost_suffix)" \
         BOOST_INCLUDE_PATH="$DEPS/boost/include" BOOST_LIB_PATH="$DEPS/boost/lib" \
         BDB_INCLUDE_PATH="$DEPS/bdb/include" BDB_LIB_PATH="$DEPS/bdb/lib" \
-        OPENSSL_INCLUDE_PATH=/ucrt64/include OPENSSL_LIB_PATH=/ucrt64/lib \
+        OPENSSL_INCLUDE_PATH="$DEPS/openssl/include" OPENSSL_LIB_PATH="$DEPS/openssl/lib" \
         MINIUPNPC_INCLUDE_PATH=/ucrt64/include MINIUPNPC_LIB_PATH=/ucrt64/lib DEPSDIR=/ucrt64/include \
         LDFLAGS="-Wl,--dynamicbase -Wl,--nxcompat -static -static-libgcc -static-libstdc++"
     ls -l Espersd.exe
@@ -111,7 +129,7 @@ build_qt() {
         "BOOST_LIB_SUFFIX=$(boost_suffix)" \
         "BOOST_INCLUDE_PATH=$deps/boost/include" "BOOST_LIB_PATH=$deps/boost/lib" \
         "BDB_INCLUDE_PATH=$deps/bdb/include" "BDB_LIB_PATH=$deps/bdb/lib" \
-        "OPENSSL_INCLUDE_PATH=$sys/include" "OPENSSL_LIB_PATH=$sys/lib" \
+        "OPENSSL_INCLUDE_PATH=$deps/openssl/include" "OPENSSL_LIB_PATH=$deps/openssl/lib" \
         "MINIUPNPC_INCLUDE_PATH=$sys/include" "MINIUPNPC_LIB_PATH=$sys/lib" \
         "QRENCODE_INCLUDE_PATH=$sys/include" "QRENCODE_LIB_PATH=$sys/lib"
     make -j"$JOBS"
@@ -119,7 +137,7 @@ build_qt() {
 }
 
 case "${1:-}" in
-    deps)   build_boost; build_bdb ;;
+    deps)   build_openssl; build_boost; build_bdb ;;
     daemon) build_daemon ;;
     qt)     build_qt ;;
     *)      echo "usage: $0 deps|daemon|qt" >&2; exit 1 ;;

@@ -131,6 +131,7 @@ jobs:
       run:
         shell: msys2 {0}
     env:
+      OPENSSL_VERSION: 3.5.10
       BOOST_VERSION: 1.83.0
     steps:
       - name: Keep Unix line endings
@@ -149,20 +150,28 @@ jobs:
             base-devel
             zip
             mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-qrencode
             mingw-w64-ucrt-x86_64-miniupnpc
             mingw-w64-ucrt-x86_64-qt5-static
             mingw-w64-ucrt-x86_64-qt5-tools
 
-      - name: Cache Boost and Berkeley DB
-        uses: actions/cache@v4
+      - name: Restore OpenSSL, Boost and Berkeley DB
+        id: deps-cache
+        uses: actions/cache/restore@v4
         with:
           path: .deps
-          key: win-ucrt64-boost-${{ env.BOOST_VERSION }}-bdb-${{ env.BDB_VERSION }}-v1
+          key: win-ucrt64-openssl-${{ env.OPENSSL_VERSION }}-boost-${{ env.BOOST_VERSION }}-bdb-${{ env.BDB_VERSION }}-v1
 
-      - name: Build Boost ${{ env.BOOST_VERSION }} and Berkeley DB ${{ env.BDB_VERSION }}
+      - name: Build OpenSSL ${{ env.OPENSSL_VERSION }}, Boost ${{ env.BOOST_VERSION }} and Berkeley DB ${{ env.BDB_VERSION }}
         run: contrib/ci/windows/build.sh deps
+
+      # Saved right away so a failure further down does not throw the libraries away
+      - name: Save OpenSSL, Boost and Berkeley DB
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .deps
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
 
       - name: Build daemon (Espersd.exe)
         run: contrib/ci/windows/build.sh daemon
