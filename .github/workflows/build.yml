@@ -124,10 +124,91 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
 
+  windows:
+    name: Windows x86_64
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      BOOST_VERSION: 1.83.0
+    steps:
+      - name: Keep Unix line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel
+            zip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-qrencode
+            mingw-w64-ucrt-x86_64-miniupnpc
+            mingw-w64-ucrt-x86_64-qt5-static
+            mingw-w64-ucrt-x86_64-qt5-tools
+
+      - name: Cache Boost and Berkeley DB
+        uses: actions/cache@v4
+        with:
+          path: .deps
+          key: win-ucrt64-boost-${{ env.BOOST_VERSION }}-bdb-${{ env.BDB_VERSION }}-v1
+
+      - name: Build Boost ${{ env.BOOST_VERSION }} and Berkeley DB ${{ env.BDB_VERSION }}
+        run: contrib/ci/windows/build.sh deps
+
+      - name: Build daemon (Espersd.exe)
+        run: contrib/ci/windows/build.sh daemon
+
+      - name: Check daemon
+        run: |
+          # No early-exiting readers in pipelines: the shell runs with pipefail
+          HELP="$(src/Espersd.exe --help 2>&1 || true)"
+          echo "${HELP%%$'\n'*}"
+          case "$HELP" in "Espers version "*) ;; *) echo "daemon does not start"; exit 1 ;; esac
+          FOUND="$(strings -a src/Espersd.exe | grep -o 'Berkeley DB [0-9][0-9.]*:' | sort -u)"
+          echo "$FOUND"
+          [ "$FOUND" = "Berkeley DB ${BDB_VERSION}:" ]
+
+      - name: Build Qt wallet (Espers-fractal-qt.exe)
+        run: contrib/ci/windows/build.sh qt
+
+      - name: Package
+        id: package
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="$GITHUB_REF_NAME"
+          else
+            CLIENT="$(awk '/#define CLIENT_VERSION_(MAJOR|MINOR|REVISION|BUILD) /{printf "%s%s", sep, $3; sep="."}' src/consensus/clientversion.h)"
+            VERSION="v${CLIENT}-g${GITHUB_SHA::7}"
+          fi
+          NAME="espers-${VERSION}-windows-x86_64"
+          mkdir -p "dist/$NAME"
+          cp src/Espersd.exe release/Espers-fractal-qt.exe COPYING "dist/$NAME/"
+          strip "dist/$NAME/Espersd.exe" "dist/$NAME/Espers-fractal-qt.exe"
+          cp contrib/ci/windows/README-binaries.txt "dist/$NAME/README.txt"
+          (cd dist && zip -r "$NAME.zip" "$NAME" && sha256sum "$NAME.zip" > "$NAME.zip.sha256")
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
+
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: linux
+    needs: [linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

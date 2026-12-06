@@ -34,18 +34,20 @@ greaterThan(QT_MAJOR_VERSION, 4) {
 # BDB_LIB_PATH, OPENSSL_INCLUDE_PATH and OPENSSL_LIB_PATH respectively
 
 # WIN32 OS
+# The values below are defaults; each can be set on the qmake command line
+# instead (see contrib/ci/windows/build.sh for a complete MSYS2 example).
 win32{
-BOOST_LIB_SUFFIX=-mgw8-mt-s-x32-1_74
-BOOST_INCLUDE_PATH=C:/deps/boost_1_74_0
-BOOST_LIB_PATH=C:/deps/boost_1_74_0/stage/lib
-BDB_INCLUDE_PATH=C:/deps/db-6.2.32.NC/build_unix
-BDB_LIB_PATH=C:/deps/db-6.2.32.NC/build_unix
-OPENSSL_INCLUDE_PATH=C:/deps/openssl-1.0.2u/include
-OPENSSL_LIB_PATH=C:/deps/openssl-1.0.2u
-MINIUPNPC_INCLUDE_PATH=C:/deps/
-MINIUPNPC_LIB_PATH=C:/deps/miniupnpc-2.1
-QRENCODE_INCLUDE_PATH=C:/deps/qrencode-4.0.2
-QRENCODE_LIB_PATH=C:/deps/qrencode-4.0.2/.libs
+isEmpty(BOOST_LIB_SUFFIX):BOOST_LIB_SUFFIX=-mgw8-mt-s-x32-1_74
+isEmpty(BOOST_INCLUDE_PATH):BOOST_INCLUDE_PATH=C:/deps/boost_1_74_0
+isEmpty(BOOST_LIB_PATH):BOOST_LIB_PATH=C:/deps/boost_1_74_0/stage/lib
+isEmpty(BDB_INCLUDE_PATH):BDB_INCLUDE_PATH=C:/deps/db-6.2.32.NC/build_unix
+isEmpty(BDB_LIB_PATH):BDB_LIB_PATH=C:/deps/db-6.2.32.NC/build_unix
+isEmpty(OPENSSL_INCLUDE_PATH):OPENSSL_INCLUDE_PATH=C:/deps/openssl-1.0.2u/include
+isEmpty(OPENSSL_LIB_PATH):OPENSSL_LIB_PATH=C:/deps/openssl-1.0.2u
+isEmpty(MINIUPNPC_INCLUDE_PATH):MINIUPNPC_INCLUDE_PATH=C:/deps/
+isEmpty(MINIUPNPC_LIB_PATH):MINIUPNPC_LIB_PATH=C:/deps/miniupnpc-2.1
+isEmpty(QRENCODE_INCLUDE_PATH):QRENCODE_INCLUDE_PATH=C:/deps/qrencode-4.0.2
+isEmpty(QRENCODE_LIB_PATH):QRENCODE_LIB_PATH=C:/deps/qrencode-4.0.2/.libs
 }
 
 # Linux OS
@@ -104,8 +106,10 @@ QMAKE_CXXFLAGS += -D_FORTIFY_SOURCE=2
 win32:QMAKE_CXXFLAGS += -Wstack-protector
 # for extra security on Windows: enable ASLR and DEP via GCC linker flags
 win32:QMAKE_LFLAGS *= -Wl,--dynamicbase -Wl,--nxcompat
-# on Windows: enable GCC large address aware linker flag
-win32:QMAKE_LFLAGS *= -Wl,--large-address-aware -static
+# on Windows: enable GCC large address aware linker flag (32-bit builds only;
+# pass "WIN64=1" to qmake for a 64-bit build)
+win32:!contains(WIN64, 1):QMAKE_LFLAGS *= -Wl,--large-address-aware
+win32:QMAKE_LFLAGS *= -static
 # i686-w64-mingw32
 win32:QMAKE_LFLAGS *= -static-libgcc -static-libstdc++
 # use: qmake "USE_QRCODE=1"
@@ -617,7 +621,7 @@ INCLUDEPATH += $$BOOST_INCLUDE_PATH $$BDB_INCLUDE_PATH $$OPENSSL_INCLUDE_PATH $$
 LIBS += $$join(BOOST_LIB_PATH,,-L,) $$join(BDB_LIB_PATH,,-L,) $$join(OPENSSL_LIB_PATH,,-L,) $$join(QRENCODE_LIB_PATH,,-L,)
 LIBS += -lssl -lcrypto -ldb_cxx$$BDB_LIB_SUFFIX
 # -lgdi32 has to happen after -lcrypto (see  #681)
-windows:LIBS += -lws2_32 -lshlwapi -lmswsock -lole32 -loleaut32 -luuid -lgdi32
+windows:LIBS += -lws2_32 -lshlwapi -lmswsock -lole32 -loleaut32 -luuid -lgdi32 -lcrypt32
 windows:LIBS += libboost_system$$BOOST_LIB_SUFFIX libboost_filesystem$$BOOST_LIB_SUFFIX libboost_program_options$$BOOST_LIB_SUFFIX libboost_thread$$BOOST_THREAD_LIB_SUFFIX
 !windows:LIBS += -lboost_system$$BOOST_LIB_SUFFIX -lboost_filesystem$$BOOST_LIB_SUFFIX -lboost_program_options$$BOOST_LIB_SUFFIX -lboost_thread$$BOOST_THREAD_LIB_SUFFIX -lboost_chrono$$BOOST_LIB_SUFFIX
 windows:LIBS += libboost_chrono$$BOOST_LIB_SUFFIX
