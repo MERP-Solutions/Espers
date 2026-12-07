@@ -1,8 +1,10 @@
 name: Build
 
-# Builds the Espers daemon and Qt wallet for Linux on every push and pull
-# request, and attaches the binaries to a *draft* GitHub release when a tag
-# starting with "v" is pushed. A maintainer reviews and publishes the draft.
+# Builds the Espers daemon and Qt wallet for Linux and Windows on every push and
+# pull request. A *draft* GitHub release with the binaries is created when
+#   - a tag starting with "v" is pushed, or
+#   - the workflow is started by hand ("Run workflow") with a release tag.
+# A maintainer reviews and publishes the draft; nothing is published by itself.
 
 on:
   push:
@@ -10,6 +12,12 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag for a draft release of this build, e.g. v0.8.9.1-c1-rc1 (leave empty to only build)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -23,6 +31,8 @@ env:
   # Espers builds use 6.2.32, so release binaries must use exactly that.
   BDB_VERSION: 6.2.32
   BDB_PREFIX: /usr/local/BerkeleyDB.6.2
+  # Set for release builds only: the pushed tag, or the tag typed into "Run workflow"
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || (github.ref_type == 'tag' && github.ref_name || '') }}
 
 jobs:
   linux:
@@ -99,10 +109,10 @@ jobs:
       - name: Package
         id: package
         run: |
-          # Tag builds are named after the tag. Other builds take the version
+          # Release builds are named after the tag. Other builds take the version
           # from the source: the newest git tag is not the newest code version.
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            VERSION="$GITHUB_REF_NAME"
+          if [ -n "$RELEASE_TAG" ]; then
+            VERSION="$RELEASE_TAG"
           else
             CLIENT="$(awk '/#define CLIENT_VERSION_(MAJOR|MINOR|REVISION|BUILD) /{printf "%s%s", sep, $3; sep="."}' src/consensus/clientversion.h)"
             VERSION="v${CLIENT}-g${GITHUB_SHA::7}"
@@ -211,8 +221,8 @@ jobs:
       - name: Package
         id: package
         run: |
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            VERSION="$GITHUB_REF_NAME"
+          if [ -n "$RELEASE_TAG" ]; then
+            VERSION="$RELEASE_TAG"
           else
             CLIENT="$(awk '/#define CLIENT_VERSION_(MAJOR|MINOR|REVISION|BUILD) /{printf "%s%s", sep, $3; sep="."}' src/consensus/clientversion.h)"
             VERSION="v${CLIENT}-g${GITHUB_SHA::7}"
@@ -235,12 +245,14 @@ jobs:
 
   release:
     name: Draft release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: [linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -249,10 +261,29 @@ jobs:
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: |
-          gh release create "$TAG" dist/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --draft \
-            --title "Espers $TAG" \
-            --generate-notes
+          case "$TAG" in
+            v[0-9]*) ;;
+            *) echo "A release tag starts with v and a digit, got: $TAG"; exit 1 ;;
+          esac
+          ls -l dist
+
+          # Never touch a release that is already there: its files may have been downloaded.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A release for $TAG already exists; leaving it as it is."
+            exit 0
+          fi
+
+          ARGS=(--draft --title "Espers $TAG" --target "$GITHUB_SHA" --generate-notes)
+          # Release candidates are marked as pre-release
+          case "$TAG" in
+            *-rc*|*-alpha*|*-beta*) ARGS+=(--prerelease) ;;
+          esac
+          # doc/release-notes/<tag without -rcN>.md goes on top of the generated list of changes
+          NOTES="doc/release-notes/${TAG%%-rc*}.md"
+          if [ -f "$NOTES" ]; then
+            ARGS+=(--notes-file "$NOTES")
+          fi
+
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" "${ARGS[@]}"
