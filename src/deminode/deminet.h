@@ -7,6 +7,12 @@
 #include "database/txdb.h"
 
 bool fDemiPeerRelay(std::string peerAddr);
+/** True if peerAddr is in the registered Demi-node list. No logging, no global state. */
+bool IsRegisteredDemi(const std::string& peerAddr);
+/** True while the Demi-node system is enabled (-deminodes=1) AND at least one registered
+ *  Demi-node is connected. While this is false there is no Demi-node to act as arbiter,
+ *  so sync, block relay and reorganize fall back to ordinary peer rules. */
+bool DemiAuthorityActive();
 void DemiDataRequestHandler(std::string peerAddr, bool fDemiFetched, bool fDemiSingleShot, const CInv dinv);
 void DemiFetchBlock(uint256 blockHash);
 void DemiFetchLatest(bool fDemiFetched);

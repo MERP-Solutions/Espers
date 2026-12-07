@@ -697,3 +697,62 @@ Value submitblock(const Array& params, bool fHelp)
     return Value::null;
 }
 
+
+//
+// Regression-test helpers. Only available with -regtest; they let functional
+// tests drive block production and the clock (see contrib/ci/functional).
+//
+static void EnsureRegTest()
+{
+    if (Params().NetworkID() != CChainParams::REGTEST)
+        throw JSONRPCError(RPC_MISC_ERROR, "This command is only available in regtest mode");
+}
+
+Value setmocktime(const Array& params, bool fHelp)
+{
+    if (fHelp || params.size() != 1)
+        throw runtime_error(
+            "setmocktime <timestamp>\n"
+            "Regtest only. Set this node's clock to <timestamp> (0 returns to system time).");
+
+    EnsureRegTest();
+    SetMockTime(params[0].get_int64());
+
+    return Value::null;
+}
+
+Value generate(const Array& params, bool fHelp)
+{
+    if (fHelp || params.size() != 0)
+        throw runtime_error(
+            "generate\n"
+            "Regtest only. Mine one proof-of-work block on the best chain and hand it\n"
+            "to the network exactly like a block found through getwork.");
+
+    EnsureRegTest();
+
+    CReserveKey reservekey(pwalletMain);
+    int64_t nFees = 0;
+    std::unique_ptr<CBlock> pblock(CreateNewBlock(reservekey, false, &nFees));
+    if (!pblock.get())
+        throw JSONRPCError(RPC_OUT_OF_MEMORY, "Out of memory");
+
+    CBlockIndex* pindexPrev = pindexBest;
+    pblock->nTime = max(pindexPrev->GetPastTimeLimit()+1, GetAdjustedTime());
+    static unsigned int nExtraNonce = 0;
+    IncrementExtraNonce(pblock.get(), pindexPrev, nExtraNonce);
+
+    // The regtest proof-of-work limit accepts every second hash
+    uint256 hashTarget = CBigNum().SetCompact(pblock->nBits).getuint256();
+    pblock->nNonce = 0;
+    while (pblock->GetHash() > hashTarget)
+        pblock->nNonce++;
+
+    bool fSubmitted = CheckWork(pblock.get(), reservekey);
+
+    Object result;
+    result.push_back(Pair("hash", pblock->GetHash().GetHex()));
+    result.push_back(Pair("submitted", fSubmitted));
+    result.push_back(Pair("height", nBestHeight));
+    return result;
+}
