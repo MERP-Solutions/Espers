@@ -124,10 +124,119 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
 
+  windows:
+    name: Windows x86_64
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      OPENSSL_VERSION: 3.5.10
+      BOOST_VERSION: 1.83.0
+      QRENCODE_VERSION: 4.1.1
+    steps:
+      - name: Keep Unix line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel
+            perl
+            zip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-miniupnpc
+            mingw-w64-ucrt-x86_64-qt5-static
+            mingw-w64-ucrt-x86_64-qt5-tools
+
+      - name: Restore built libraries
+        id: deps-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .deps
+          key: win-ucrt64-openssl-${{ env.OPENSSL_VERSION }}-boost-${{ env.BOOST_VERSION }}-bdb-${{ env.BDB_VERSION }}-qrencode-${{ env.QRENCODE_VERSION }}-v1
+
+      - name: Build OpenSSL ${{ env.OPENSSL_VERSION }}, Boost ${{ env.BOOST_VERSION }}, Berkeley DB ${{ env.BDB_VERSION }}, qrencode ${{ env.QRENCODE_VERSION }}
+        run: contrib/ci/windows/build.sh deps
+
+      # Saved right away so a failure further down does not throw the libraries away
+      - name: Save built libraries
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .deps
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
+
+      - name: Build daemon (Espersd.exe)
+        run: contrib/ci/windows/build.sh daemon
+
+      - name: Check daemon
+        run: |
+          # No early-exiting readers in pipelines: the shell runs with pipefail
+          HELP="$(src/Espersd.exe --help 2>&1 || true)"
+          echo "${HELP%%$'\n'*}"
+          case "$HELP" in "Espers version "*) ;; *) echo "daemon does not start"; exit 1 ;; esac
+          FOUND="$(strings -a src/Espersd.exe | grep -o 'Berkeley DB [0-9][0-9.]*:' | sort -u)"
+          echo "$FOUND"
+          [ "$FOUND" = "Berkeley DB ${BDB_VERSION}:" ]
+
+      # Mines a few regtest blocks and restarts: exercises the wallet and block
+      # databases and the RPC server on Windows.
+      - name: Regtest smoke test
+        shell: pwsh
+        env:
+          ESPERSD: src/Espersd.exe
+        run: python contrib/ci/functional/smoke_regtest.py
+
+      - name: Build Qt wallet (Espers-fractal-qt.exe)
+        run: contrib/ci/windows/build.sh qt
+
+      - name: Check that both programs are self-contained
+        run: |
+          # Only DLLs that are part of Windows may be imported
+          for exe in src/Espersd.exe release/Espers-fractal-qt.exe; do
+            IMPORTS="$(objdump -p "$exe" | grep 'DLL Name' | awk '{print tolower($3)}' | sort -u)"
+            echo "$exe imports: $(echo $IMPORTS)"
+            BAD="$(echo "$IMPORTS" | grep -E '^(lib|qt5|msys-|zlib|icu)' || true)"
+            if [ -n "$BAD" ]; then echo "not part of Windows: $BAD"; exit 1; fi
+          done
+
+      - name: Package
+        id: package
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="$GITHUB_REF_NAME"
+          else
+            CLIENT="$(awk '/#define CLIENT_VERSION_(MAJOR|MINOR|REVISION|BUILD) /{printf "%s%s", sep, $3; sep="."}' src/consensus/clientversion.h)"
+            VERSION="v${CLIENT}-g${GITHUB_SHA::7}"
+          fi
+          NAME="espers-${VERSION}-windows-x86_64"
+          mkdir -p "dist/$NAME"
+          cp src/Espersd.exe release/Espers-fractal-qt.exe COPYING "dist/$NAME/"
+          strip "dist/$NAME/Espersd.exe" "dist/$NAME/Espers-fractal-qt.exe"
+          cp contrib/ci/windows/README-binaries.txt "dist/$NAME/README.txt"
+          (cd dist && zip -r "$NAME.zip" "$NAME" && sha256sum "$NAME.zip" > "$NAME.zip.sha256")
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
+
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: linux
+    needs: [linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
