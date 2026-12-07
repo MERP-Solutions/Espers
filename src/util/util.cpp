@@ -1122,17 +1122,9 @@ void BuildConfigFile()
     fprintf(ConfFile, "rpcport=22442\n");
     fprintf(ConfFile, "rpcconnect=127.0.0.1\n");
     fprintf(ConfFile, "rpcallowip=127.0.0.1\n");
-    fprintf(ConfFile, "addnode=46.18.47.191\n");
-    fprintf(ConfFile, "addnode=80.7.228.11:22448\n");
-    fprintf(ConfFile, "addnode=95.39.17.203\n");
-    fprintf(ConfFile, "addnode=95.39.17.203:22448\n");
-    fprintf(ConfFile, "addnode=172.105.121.51\n");
-    fprintf(ConfFile, "addnode=172.105.121.51:22448\n");
-    fprintf(ConfFile, "addnode=198.58.109.214:22448\n");
-    fprintf(ConfFile, "addnode=188.164.197.250:22448\n");
-    fprintf(ConfFile, "addnode=188.164.198.102:22448\n");
-    fprintf(ConfFile, "addnode=172.234.87.233:22448\n");
-    fprintf(ConfFile, "addnode=172.105.11.34:22448\n");
+    // Community seed node. The addresses that used to be written here stopped
+    // answering when the network stalled in 2024.
+    fprintf(ConfFile, "addnode=espers.merp.nl:22448\n");
     fclose(ConfFile);
 }
 
@@ -1170,17 +1162,9 @@ void ReBuildConfigFile()
     // Rebuild Espers.conf using stored user-defined data
     FILE* ConfFile = fopen(GetConfigFile().c_str(), "w");
     fprintf(ConfFile, "%s", userConfigData.c_str());
-    fprintf(ConfFile, "addnode=46.18.47.191\n");
-    fprintf(ConfFile, "addnode=80.7.228.11:22448\n");
-    fprintf(ConfFile, "addnode=95.39.17.203\n");
-    fprintf(ConfFile, "addnode=95.39.17.203:22448\n");
-    fprintf(ConfFile, "addnode=172.105.121.51\n");
-    fprintf(ConfFile, "addnode=172.105.121.51:22448\n");
-    fprintf(ConfFile, "addnode=198.58.109.214:22448\n");
-    fprintf(ConfFile, "addnode=188.164.197.250:22448\n");
-    fprintf(ConfFile, "addnode=188.164.198.102:22448\n");
-    fprintf(ConfFile, "addnode=172.234.87.233:22448\n");
-    fprintf(ConfFile, "addnode=172.105.11.34:22448\n");
+    // Community seed node. The addresses that used to be written here stopped
+    // answering when the network stalled in 2024.
+    fprintf(ConfFile, "addnode=espers.merp.nl:22448\n");
     fclose(ConfFile);
 }
 

@@ -63,6 +63,25 @@ Wallets running v0.8.9.1 accept blocks produced this way; block validity rules
 and the protocol version are unchanged.
 
 
+Joining the running network
+---------------------------
+
+The chain was restarted on 7 December 2026. To join it, install the community
+build and put these two lines in `Espers.conf` (remove older `addnode=` lines,
+their addresses no longer answer):
+
+```
+deminodes=0
+addnode=espers.merp.nl:22448
+```
+
+New installations get this by default, and the same host is the wallet's DNS
+seed, so a wallet that has too few peers looks it up by itself.
+
+The section below is the procedure for the case that the chain has stopped
+again and no node is producing blocks.
+
+
 Restarting the chain
 --------------------
 
