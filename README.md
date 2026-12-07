@@ -77,6 +77,10 @@ SHA-256 files; tags containing `-rc` are marked as pre-release, and
 `doc/release-notes/<tag without -rcN>.md` is used as the description. A maintainer
 reviews and publishes the draft.
 
+A release created in the GitHub web interface works too: creating it creates the
+tag, the build runs, and the archives are attached to that release as long as it
+has no files yet.
+
 ### Automated Testing
 
 Developers are strongly encouraged to write [unit tests](/doc/unit-tests.md) for new code, and to

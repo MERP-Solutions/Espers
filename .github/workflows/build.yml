@@ -269,9 +269,17 @@ jobs:
           esac
           ls -l dist
 
-          # Never touch a release that is already there: its files may have been downloaded.
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "A release for $TAG already exists; leaving it as it is."
+          # A release for this tag may already exist, for example when it was created in
+          # the GitHub web interface (which is also what creates the tag). If it has no
+          # files yet, attach them. If it has files, never replace them: they may have
+          # been downloaded already.
+          if EXISTING="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length' 2>/dev/null)"; then
+            if [ "$EXISTING" = "0" ]; then
+              echo "A release for $TAG exists without files; attaching the files of this build."
+              gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY"
+            else
+              echo "A release for $TAG already has $EXISTING files; leaving it as it is."
+            fi
             exit 0
           fi
 
