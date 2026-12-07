@@ -71,7 +71,7 @@ working. The daemon is then started offline and checked by
 regtest network to check block relay, sync, reorganize and staking without Demi-nodes.
 
 To publish binaries, start the "Build" workflow by hand (Actions, "Run workflow")
-and give it a release tag such as `v0.8.9.1-c1-rc1`, or push such a tag. The
+and give it a release tag such as `v0.9.0.0-rc1`, or push such a tag. The
 workflow creates a *draft* release with the Linux and Windows archives and their
 SHA-256 files; tags containing `-rc` are marked as pre-release, and
 `doc/release-notes/<tag without -rcN>.md` is used as the description. A maintainer

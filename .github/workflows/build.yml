@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Tag for a draft release of this build, e.g. v0.8.9.1-c1-rc1 (leave empty to only build)'
+        description: 'Tag for a draft release of this build, e.g. v0.9.0.0-rc1 (leave empty to only build)'
         required: false
         type: string
         default: ''
