@@ -161,8 +161,11 @@ public:
         base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,143);
         base58Prefixes[EXT_PUBLIC_KEY] = boost::assign::list_of(0x04)(0x35)(0x87)(0xCF).convert_to_container<std::vector<unsigned char> >();
         base58Prefixes[EXT_SECRET_KEY] = boost::assign::list_of(0x04)(0x35)(0x83)(0x94).convert_to_container<std::vector<unsigned char> >();
-        // TestNet uses latest VRX retarget
-        nTargetSpacing = 0;
+        // TestNet uses latest VRX retarget. The spacing must not be zero: the
+        // stake modifier and the early retarget code divide by it, which made
+        // testnet and regtest crash at the second block. Use the value MainNet
+        // effectively runs with.
+        nTargetSpacing = 1 * 40;
         nStartPoSBlock = 0;
         // Pubkey Alias System fee address
         strPASfeeAddress = "";

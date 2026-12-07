@@ -504,6 +504,7 @@ bool CheckStake(CBlock* pblock)
     uint256 hashBlock = pblock->GetHash();
 
     // Set submitted block height
+    int nPrevSubmitHeight = nSubmitHeight;
     nSubmitHeight = pindexBest->nHeight;
 
     // Ensure block is proof-of-stake
@@ -528,10 +529,38 @@ bool CheckStake(CBlock* pblock)
 
     // Relay created block, but don't accept it... Let network consensus decide
     if (!NewBlockRelay(pblock)) {
+        // Nothing was submitted: do not make the stake thread wait for a block
+        // at this height that will never arrive.
+        nSubmitHeight = nPrevSubmitHeight;
         return error("CheckStake() : NewBlockRelay, block failed being relayed to peers!");
     }
 
     return true;
+}
+
+// The tip is old, but is that because we are still syncing or because the whole
+// network stopped producing blocks? It is a stall when we are past the initial
+// download and no connected peer reported a longer chain than ours when it
+// connected.
+static bool IsNetworkStalled()
+{
+    if (IsInitialBlockDownload()) {
+        return false;
+    }
+
+    int nPeers = 0;
+    LOCK(cs_vNodes);
+    for(CNode* pnode : vNodes) {
+        if (!pnode->fSuccessfullyConnected || pnode->fDisconnect) {
+            continue;
+        }
+        if (pnode->nStartingHeight > nBestHeight) {
+            // Somebody is ahead of us: we are behind, not stalled
+            return false;
+        }
+        nPeers++;
+    }
+    return nPeers > 0;
 }
 
 void ThreadStakeMiner(CWallet *pwallet)
@@ -544,6 +573,13 @@ void ThreadStakeMiner(CWallet *pwallet)
     CReserveKey reservekey(pwallet);
 
     bool fTryToSync = true;
+    // Stall recovery: when the tip is older than the sync window because the
+    // whole network stopped (not because we are syncing), staking has to be
+    // allowed again or a proof-of-stake chain can never restart by itself.
+    bool fStallRecovery = GetBoolArg("-stallrecovery", true);
+    int64_t nStallSeenSince = 0;
+    int nStallLoggedHeight = -1;
+    const int64_t nStallConfirmTime = 10 * 60;
 
     while (true)
     {
@@ -569,14 +605,30 @@ void ThreadStakeMiner(CWallet *pwallet)
         {
             if (vNodes.size() < 1 || syncWindowTime < elapsedTime)
             {
-                if (pindexBest->nHeight != 1178164) {
+                // Only carry on when the network has looked stalled for a while
+                // (replaces the one-off exception for block 1178164)
+                if (!fStallRecovery || !IsNetworkStalled()) {
+                    nStallSeenSince = 0;
                     MilliSleep(60000);
                     continue;
+                }
+                if (nStallSeenSince == 0) {
+                    nStallSeenSince = GetTime();
+                    LogPrintf("ThreadStakeMiner() : best block is %d seconds old and no peer is ahead, network looks stalled \n", elapsedTime);
+                }
+                if (GetTime() - nStallSeenSince < nStallConfirmTime) {
+                    MilliSleep(60000);
+                    continue;
+                }
+                if (nStallLoggedHeight != pindexBest->nHeight) {
+                    nStallLoggedHeight = pindexBest->nHeight;
+                    LogPrintf("ThreadStakeMiner() : stall recovery, staking on a stale best block (height %d) \n", pindexBest->nHeight);
                 }
             }
             else
             {
                 fTryToSync = false;
+                nStallSeenSince = 0;
             }
         }
 

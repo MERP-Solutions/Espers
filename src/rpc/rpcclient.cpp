@@ -104,6 +104,7 @@ public:
 static const CRPCConvertParam vRPCConvertParams[] =
 {
     { "stop", 0 },
+    { "setmocktime", 0 },
     { "getaddednodeinfo", 0 },
     { "sendtoaddress", 1 },
     { "settxfee", 0 },

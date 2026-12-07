@@ -20,7 +20,9 @@ using namespace json_spirit;
 json_spirit::Value getvelocityinfo(const Array& params, bool fHelp) {
 	if (fHelp || params.size() != 0)
 		throw std::runtime_error("getvelocityinfo\nReturns an object containing various velocity info.");
-    int i = VelocityI(nBestHeight);
+    // One parameter set: element 0 (see Velocity_check)
+    VelocityI(nBestHeight);
+    int i = 0;
 	json_spirit::Object obj;
     obj.push_back(json_spirit::Pair("toggle system",       (int)VELOCITY_HEIGHT[i]));
     obj.push_back(json_spirit::Pair("toggle retarget",       (int)VELOCITY_TERMINAL[i]));

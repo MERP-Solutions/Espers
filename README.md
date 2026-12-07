@@ -24,6 +24,7 @@ Navigation of these documents
 - [Upstream Releases (historical)](https://github.com/CryptoCoderz/Espers/releases)
 - [Features/Specifications](doc/README.md)
 - [Installation Guide](INSTALL.md)
+- [Network Recovery](doc/network-recovery.md)
 - [Asset Attributions](doc/assets-attribution.md)
 
 
@@ -65,7 +66,9 @@ Every push and pull request is built by GitHub Actions
 ([workflow](.github/workflows/build.yml)): the daemon and the Qt wallet for Linux
 x86_64, against Berkeley DB 6.2.32 so that existing `wallet.dat` files keep
 working. The daemon is then started offline and checked by
-[contrib/ci/smoke-test.sh](contrib/ci/smoke-test.sh).
+[contrib/ci/smoke-test.sh](contrib/ci/smoke-test.sh), and
+[functional tests](contrib/ci/functional/test_network_recovery.py) run a private
+regtest network to check block relay, sync, reorganize and staking without Demi-nodes.
 
 To publish binaries, push a tag that starts with `v` (for example `v0.8.9.1-c1`).
 The workflow attaches the archives and their SHA-256 files to a *draft* release,

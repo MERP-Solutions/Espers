@@ -307,6 +307,7 @@ std::string HelpMessage()
     strUsage += "\n" + _("Demi-node feature options:") + "\n";
     strUsage += "  -deminodes=<n> " + _("Toggle Demi-node features on/off, (0-1, default: 0") + "\n";
     strUsage += "  -demiself=<n> " + _("Toggle Demi-node self designation on/off, (0-1, default: 0") + "\n";
+    strUsage += "  -stallrecovery         " + _("Allow staking on a best block older than the sync window when no connected peer has a longer chain, so a stalled chain can restart (default: 1)") + "\n";
     strUsage += "  -demimaxdepth=<n> " + _("Set the maximum override depth for chain reorganization, (default: 0") + "\n";
     strUsage += "  -demilocksync=<n> " + _("Lock Demi-nodes to either allow or deny standard node sync failover, (0-1, default: 0") + "\n";
     strUsage += "  -demistrict=<n> " + _("Toggle using Demi-nodes exclusively to accept new blocks on/off, (0-1, default: 0") + "\n";
