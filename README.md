@@ -68,7 +68,8 @@ x86_64, against Berkeley DB 6.2.32 so that existing `wallet.dat` files keep
 working. The daemon is then started offline and checked by
 [contrib/ci/smoke-test.sh](contrib/ci/smoke-test.sh), and
 [functional tests](contrib/ci/functional/test_network_recovery.py) run a private
-regtest network to check block relay, sync, reorganize and staking without Demi-nodes.
+regtest network to check block relay, sync, reorganize and staking without Demi-nodes,
+and the [built-in CPU miner](doc/cpu-mining.md).
 
 To publish binaries, start the "Build" workflow by hand (Actions, "Run workflow")
 and give it a release tag such as `v0.9.0.0-rc1`, or push such a tag. The

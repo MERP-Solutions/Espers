@@ -8,6 +8,8 @@
 #include "core/blockparams.h"
 #include "database/txdb.h"
 #include "miner.h"
+
+#include <memory>
 #include "kernel.h"
 #include "xnode/xnodemngr.h"
 #include "xnode/xnodereward.h"
@@ -689,5 +691,233 @@ void ThreadStakeMiner(CWallet *pwallet)
         {
             MilliSleep(nMinerSleep);
         }
+    }
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+//
+// Built-in proof-of-work miner
+//
+// Off by default; started with -gen=1 or the setgenerate RPC command. It
+// grinds the block header with the wallet's own hash function and hands a
+// solved block to CheckWork(), the same path a block found through getwork
+// takes. Its purpose is to keep the chain alive without external mining
+// software, for example to restart a stalled chain when no wallet has coins
+// that are able to stake.
+//
+
+static CCriticalSection cs_powminer;
+static boost::thread_group* powMinerThreads = NULL;
+static int nPoWMinerThreadsRunning = 0;
+static int nPoWMinerThreadsWanted = 0;
+// Hashes of the last finished search round, all threads, for getmininginfo
+static double dPoWMinerHashesPerSec = 0;
+
+bool IsPoWMinerOn()
+{
+    LOCK(cs_powminer);
+    return nPoWMinerThreadsWanted > 0;
+}
+
+int GetPoWMinerThreads()
+{
+    LOCK(cs_powminer);
+    return nPoWMinerThreadsWanted;
+}
+
+double GetPoWMinerHashesPerSec()
+{
+    LOCK(cs_powminer);
+    return dPoWMinerHashesPerSec;
+}
+
+// Difficulty of a compact target, as getinfo shows it
+static double PoWMinerDifficulty(unsigned int nBits)
+{
+    int nShift = (nBits >> 24) & 0xff;
+    double dDiff = (double)0x0000ffff / (double)(nBits & 0x00ffffff);
+    while (nShift < 29) { dDiff *= 256.0; nShift++; }
+    while (nShift > 29) { dDiff /= 256.0; nShift--; }
+    return dDiff;
+}
+
+static void PoWMinerLoop(CWallet* pwallet)
+{
+    CReserveKey reservekey(pwallet);
+    unsigned int nExtraNonce = 0;
+
+    while (true)
+    {
+        boost::this_thread::interruption_point();
+
+        // Like getwork: only mine when connected and past the initial download.
+        // A best block that is merely old does not count as downloading, so a
+        // stalled chain can be mined.
+        // Nor while a peer says it has a longer chain: this node is behind.
+        bool fNoPeers, fBehind = false;
+        {
+            LOCK(cs_vNodes);
+            fNoPeers = vNodes.empty();
+            for (CNode* pnode : vNodes) {
+                if (pnode->fSuccessfullyConnected && !pnode->fDisconnect && pnode->nStartingHeight > nBestHeight)
+                    fBehind = true;
+            }
+        }
+        if (fNoPeers || fBehind || IsInitialBlockDownload()) {
+            MilliSleep(5000);
+            continue;
+        }
+
+        CBlockIndex* pindexPrev = pindexBest;
+
+        // Wait for the target spacing. The network rejects a block less than
+        // BLOCK_SPACING_MIN seconds after the one before it, and every block
+        // that comes sooner than the target raises the difficulty (it doubles
+        // below 220 seconds). Pacing at the target keeps the difficulty where
+        // a CPU can follow it.
+        int64_t nWait = pindexPrev->GetBlockTime() + BLOCK_SPACING - GetAdjustedTime();
+        if (nWait > 0) {
+            MilliSleep(std::min(nWait, (int64_t)5) * 1000);
+            continue;
+        }
+
+        int64_t nFees = 0;
+        std::unique_ptr<CBlock> pblock(CreateNewBlock(reservekey, false, &nFees));
+        if (!pblock.get()) {
+            MilliSleep(5000);
+            continue;
+        }
+        if (pblock->hashPrevBlock != pindexPrev->GetBlockHash()) {
+            // The best block changed while the new one was assembled
+            continue;
+        }
+
+        pblock->UpdateTime();
+        IncrementExtraNonce(pblock.get(), pindexPrev, nExtraNonce);
+
+        uint256 hashTarget = CBigNum().SetCompact(pblock->nBits).getuint256();
+        {
+            // Once per height: what is being searched for, so the log shows the difficulty up front
+            static int nLastLoggedHeight = -1;
+            LOCK(cs_powminer);
+            if (nLastLoggedHeight != pindexPrev->nHeight + 1) {
+                nLastLoggedHeight = pindexPrev->nHeight + 1;
+                LogPrintf("PoW miner : searching block at height %d, difficulty %.8f\n",
+                          nLastLoggedHeight, PoWMinerDifficulty(pblock->nBits));
+            }
+        }
+        int64_t nRoundStart = GetTimeMillis();
+        uint64_t nHashes = 0;
+        bool fFound = false;
+        pblock->nNonce = 0;
+
+        while (true)
+        {
+            for (int i = 0; i < 256; i++) {
+                if (pblock->GetHash() <= hashTarget) {
+                    fFound = true;
+                    break;
+                }
+                pblock->nNonce++;
+                nHashes++;
+            }
+            if (fFound)
+                break;
+
+            boost::this_thread::interruption_point();
+
+            // Start over on a new best block, when the nonce space runs out, or
+            // every 30 seconds to pick up a fresh timestamp and new transactions
+            if (pindexPrev != pindexBest)
+                break;
+            if (pblock->nNonce >= 0xffff0000)
+                break;
+            if (GetTimeMillis() - nRoundStart > 30 * 1000)
+                break;
+        }
+
+        int64_t nElapsed = GetTimeMillis() - nRoundStart;
+        if (nElapsed > 0) {
+            LOCK(cs_powminer);
+            dPoWMinerHashesPerSec = 1000.0 * nHashes / nElapsed * std::max(nPoWMinerThreadsRunning, 1);
+        }
+
+        if (!fFound)
+            continue;
+
+        LogPrintf("PoW miner : block found at height %d after %u hashes\n", pindexPrev->nHeight + 1, (unsigned int)nHashes);
+        if (!CheckWork(pblock.get(), reservekey)) {
+            // Stale, or not accepted: CheckWork has logged why
+            MilliSleep(2000);
+        }
+    }
+}
+
+static void ThreadPoWMiner(CWallet* pwallet)
+{
+    SetThreadPriority(THREAD_PRIORITY_LOWEST);
+    RenameThread("Espers-pow-miner");
+    LogPrintf("PoW miner : thread started\n");
+    {
+        LOCK(cs_powminer);
+        nPoWMinerThreadsRunning++;
+    }
+    try {
+        PoWMinerLoop(pwallet);
+    } catch (boost::thread_interrupted&) {
+        LogPrintf("PoW miner : thread stopped\n");
+    } catch (std::exception& e) {
+        LogPrintf("PoW miner : thread ended with an error: %s\n", e.what());
+    }
+    {
+        LOCK(cs_powminer);
+        nPoWMinerThreadsRunning--;
+    }
+}
+
+void GenerateEspers(bool fGenerate, CWallet* pwallet, int nThreads)
+{
+    boost::thread_group* pOld = NULL;
+    {
+        LOCK(cs_powminer);
+        pOld = powMinerThreads;
+        powMinerThreads = NULL;
+        nPoWMinerThreadsWanted = 0;
+        dPoWMinerHashesPerSec = 0;
+    }
+
+    if (pOld != NULL) {
+        // Threads leave at their next interruption point. They are not joined:
+        // the caller may hold cs_main, which a miner thread may be waiting for.
+        pOld->interrupt_all();
+        delete pOld;
+    }
+
+    if (!fGenerate || pwallet == NULL || nThreads == 0)
+        return;
+    if (nThreads < 0)
+        nThreads = boost::thread::hardware_concurrency();
+    if (nThreads < 1)
+        nThreads = 1;
+
+    LOCK(cs_powminer);
+    powMinerThreads = new boost::thread_group();
+    nPoWMinerThreadsWanted = nThreads;
+    for (int i = 0; i < nThreads; i++)
+        powMinerThreads->create_thread(boost::bind(&ThreadPoWMiner, pwallet));
+}
+
+void StopPoWMinerAndWait()
+{
+    GenerateEspers(false, NULL, 0);
+    // Give the threads a moment to leave before the wallet goes away
+    for (int i = 0; i < 100; i++) {
+        {
+            LOCK(cs_powminer);
+            if (nPoWMinerThreadsRunning == 0)
+                return;
+        }
+        MilliSleep(100);
     }
 }

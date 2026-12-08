@@ -108,6 +108,9 @@ Value getmininginfo(const Array& params, bool fHelp)
     obj.push_back(Pair("blockvalue-PoS",    nRewardPoS));
     obj.push_back(Pair("blockvalue-PoW",    nRewardPoW));//obj.push_back(Pair("blockvalue",    (uint64_t)GetProofOfWorkReward(nBestHeight, 0)));
     obj.push_back(Pair("netmhashps",     GetPoWMHashPS()));
+    obj.push_back(Pair("generate",       IsPoWMinerOn()));
+    obj.push_back(Pair("genproclimit",   GetPoWMinerThreads()));
+    obj.push_back(Pair("hashespersec",   GetPoWMinerHashesPerSec()));
     obj.push_back(Pair("netstakeweight", GetPoSKernelPS()));
     obj.push_back(Pair("errors",        GetWarnings("statusbar")));
     obj.push_back(Pair("pooledtx",      (uint64_t)mempool.size()));
@@ -697,6 +700,40 @@ Value submitblock(const Array& params, bool fHelp)
     return Value::null;
 }
 
+
+Value getgenerate(const Array& params, bool fHelp)
+{
+    if (fHelp || params.size() != 0)
+        throw runtime_error(
+            "getgenerate\n"
+            "Returns true if the built-in proof-of-work miner is on.");
+
+    return IsPoWMinerOn();
+}
+
+Value setgenerate(const Array& params, bool fHelp)
+{
+    if (fHelp || params.size() < 1 || params.size() > 2)
+        throw runtime_error(
+            "setgenerate <generate> [threads]\n"
+            "<generate> is true or false to turn the built-in proof-of-work miner on or off.\n"
+            "[threads] is the number of CPU threads to use, -1 for all cores (default: 1).\n"
+            "The miner works when the wallet has at least one connection and waits for the\n"
+            "minimum block spacing. Mined blocks pay to this wallet.");
+
+    bool fGenerate = params[0].get_bool();
+    int nThreads = 1;
+    if (params.size() > 1) {
+        nThreads = params[1].get_int();
+        if (nThreads == 0)
+            fGenerate = false;
+    }
+
+    mapArgs["-gen"] = (fGenerate ? "1" : "0");
+    GenerateEspers(fGenerate, pwalletMain, nThreads);
+
+    return Value::null;
+}
 
 //
 // Regression-test helpers. Only available with -regtest; they let functional

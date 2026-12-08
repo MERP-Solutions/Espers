@@ -99,7 +99,9 @@ jobs:
         timeout-minutes: 45
         env:
           ESPERSD: src/Espersd
-        run: python3 contrib/ci/functional/test_network_recovery.py
+        run: |
+          python3 contrib/ci/functional/test_cpu_miner.py
+          python3 contrib/ci/functional/test_network_recovery.py
 
       - name: Build Qt wallet (Espers-fractal-qt)
         run: |
