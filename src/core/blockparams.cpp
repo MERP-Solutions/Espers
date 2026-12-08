@@ -376,6 +376,14 @@ void VRX_Simulate_Retarget()
     // Perform retarget simulation
     TerminalFactor *= TerminalAverage;
     difficultyfactor = TerminalFactor;
+    // The curve run in VRX_ThreadCurve() divides TerminalAverage by 2*3*4*5*6*7
+    // on its way to a difficulty reset. Starting from 0.5 that leaves
+    // 10000 * 0.5 / 5040 = 0.99, which truncates to 0, and the division below
+    // threw: no node could work out the next target, so no block of that type
+    // could be created or checked. 1 is the smallest factor the integer
+    // arithmetic can express and what a TerminalAverage just above 0.504 gives.
+    // Every input that produced a target before produces the same one now.
+    if (difficultyfactor < 1) { difficultyfactor = 1; }
     bnOld.SetCompact(BlockVelocityType->nBits);
     bnNew = bnOld / difficultyfactor;
     bnNew *= 10000;

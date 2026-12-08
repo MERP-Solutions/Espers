@@ -92,6 +92,10 @@ jobs:
       - name: Smoke-test daemon
         run: contrib/ci/smoke-test.sh src/Espersd "$BDB_VERSION"
 
+      # Difficulty retarget against synthetic chains with MainNet parameters
+      - name: Retarget regression test
+        run: contrib/ci/retarget/run.sh BDB_INCLUDE_PATH="$BDB_PREFIX/include" BDB_LIB_PATH="$BDB_PREFIX/lib"
+
       # Private regtest network on localhost; slow because the stake thread
       # sleeps in whole minutes, so run it on one platform only.
       - name: Functional tests (regtest)

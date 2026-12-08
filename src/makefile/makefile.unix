@@ -245,8 +245,14 @@ obj/%.o: %.c
 Espersd: $(OBJS:obj/%=obj/%)
 	$(LINK) $(xCXXFLAGS) -o $@ $^ $(xLDFLAGS) $(LIBS)
 
+# Retarget regression test (contrib/ci/retarget): the daemon's objects with a
+# test driver in place of the daemon's main(). Not part of "all".
+test_retarget: $(filter-out obj/daemon/bitcoind.o,$(OBJS)) ../contrib/ci/retarget/vrxtest.cpp
+	$(LINK) $(xCXXFLAGS) -o $@ $^ $(xLDFLAGS) $(LIBS)
+
 clean:
 	-rm -f Espersd
+	-rm -f test_retarget
 	-rm -f obj/**/*.o
 	-rm -f obj/**/*.P
 	-rm -f obj/build.h
