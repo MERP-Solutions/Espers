@@ -49,7 +49,7 @@ cd ~; sudo ufw allow 22448/tcp; sudo ufw allow 22442/tcp; sudo mkdir ~/.ESP; cat
 listen=1
 server=1
 daemon=1
-deminodes=1
+deminodes=0
 demimaxdepth=200
 testnet=0
 rpcuser=espersuser
@@ -58,17 +58,7 @@ rpcport=22442
 port=22448
 rpcconnect=127.0.0.1
 rpcallowip=127.0.0.1
-addnode=46.18.47.191
-addnode=80.7.228.11:22448
-addnode=95.39.17.203
-addnode=95.39.17.203:22448
-addnode=172.105.121.51
-addnode=172.105.121.51:22448
-addnode=198.58.109.214:22448
-addnode=188.164.197.250:22448
-addnode=188.164.198.102:22448
-addnode=172.234.87.233:22448
-addnode=172.105.11.34:22448
+addnode=espers.merp.nl:22448
 
 CONFIG
 chmod 700 ~/.ESP/Espers.conf; chmod 700 ~/.ESP; ls -la ~/.ESP

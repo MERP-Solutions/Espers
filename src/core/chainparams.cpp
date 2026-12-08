@@ -92,7 +92,9 @@ public:
         base58Prefixes[EXT_PUBLIC_KEY] = boost::assign::list_of(0x04)(0x88)(0xB2)(0x1E).convert_to_container<std::vector<unsigned char> >();
         base58Prefixes[EXT_SECRET_KEY] = boost::assign::list_of(0x04)(0x88)(0xAD)(0xE4).convert_to_container<std::vector<unsigned char> >();
         // Espers dns seeds
-        vSeeds.push_back(CDNSSeedData("Alias",  "0.0.0.0"));
+        // Resolved to node addresses on the default port when a wallet has too
+        // few peers, so wallets with an older Espers.conf find the network too.
+        vSeeds.push_back(CDNSSeedData("merp.nl",  "espers.merp.nl"));
         convertSeed6(vFixedSeeds, pnSeed6_main, ARRAYLEN(pnSeed6_main));
         // Initial block spacing, kept for syncing only.
         nTargetSpacing = 1 * 40;
