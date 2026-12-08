@@ -24,6 +24,14 @@ bool CheckWork(CBlock* pblock, CReserveKey& reservekey);
 /** Check mined proof-of-stake block */
 bool CheckStake(CBlock* pblock);
 
+/** Built-in proof-of-work miner: start nThreads threads (-1 = one per core), or stop it */
+void GenerateEspers(bool fGenerate, CWallet* pwallet, int nThreads);
+/** Stop the built-in miner and wait briefly for its threads; for shutdown */
+void StopPoWMinerAndWait();
+bool IsPoWMinerOn();
+int GetPoWMinerThreads();
+double GetPoWMinerHashesPerSec();
+
 /** Base sha256 mining transform */
 void SHA256Transform(void* pstate, void* pinput, const void* pinit);
 

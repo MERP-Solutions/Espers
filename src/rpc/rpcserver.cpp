@@ -298,6 +298,8 @@ static const CRPCCommand vRPCCommands[] =
     { "submitblock",            &submitblock,            false,     false,     false },
     { "setmocktime",            &setmocktime,            true,      false,     false },
     { "generate",               &generate,               true,      false,     true },
+    { "getgenerate",            &getgenerate,            true,      false,     false },
+    { "setgenerate",            &setgenerate,            true,      false,     true },
     { "listsinceblock",         &listsinceblock,         false,     false,     true },
     { "dumpprivkey",            &dumpprivkey,            false,     false,     true },
     { "dumpwallet",             &dumpwallet,             true,      false,     true },

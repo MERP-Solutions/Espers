@@ -16,6 +16,7 @@
 #include "util.h"
 #include "ui/ui_interface.h"
 #include "consensus/checkpoints.h"
+#include "consensus/miner.h"
 #ifdef ENABLE_WALLET
 #include "database/db.h"
 #include "core/wallet.h"
@@ -122,6 +123,7 @@ void Shutdown()
     RenameThread("Espers-shutoff");
     mempool.AddTransactionsUpdated(1);
     StopRPCThreads();
+    StopPoWMinerAndWait();
 #ifdef ENABLE_WALLET
     ShutdownRPCMining();
     if (pwalletMain)
@@ -307,6 +309,8 @@ std::string HelpMessage()
     strUsage += "\n" + _("Demi-node feature options:") + "\n";
     strUsage += "  -deminodes=<n> " + _("Toggle Demi-node features on/off, (0-1, default: 0") + "\n";
     strUsage += "  -demiself=<n> " + _("Toggle Demi-node self designation on/off, (0-1, default: 0") + "\n";
+    strUsage += "  -gen                   " + _("Mine proof-of-work blocks with the built-in CPU miner (default: 0)") + "\n";
+    strUsage += "  -genproclimit=<n>      " + _("Number of CPU threads for the built-in miner, -1 = all cores (default: 1)") + "\n";
     strUsage += "  -stallrecovery         " + _("Allow staking on a best block older than the sync window when no connected peer has a longer chain, so a stalled chain can restart (default: 1)") + "\n";
     strUsage += "  -demimaxdepth=<n> " + _("Set the maximum override depth for chain reorganization, (default: 0") + "\n";
     strUsage += "  -demilocksync=<n> " + _("Lock Demi-nodes to either allow or deny standard node sync failover, (0-1, default: 0") + "\n";
@@ -1187,6 +1191,10 @@ bool AppInit2(boost::thread_group& threadGroup)
     else if (pwalletMain) {
         threadGroup.create_thread(boost::bind(&ThreadStakeMiner, pwalletMain));
     }
+
+    // Built-in proof-of-work miner, off unless asked for
+    if (GetBoolArg("-gen", false))
+        GenerateEspers(true, pwalletMain, GetArg("-genproclimit", 1));
 
     if(pwalletMain->IsLocked()) {
         // Toggle wallet lock status
