@@ -56,10 +56,10 @@ best block and its difficulty was 1 or higher, the next proof-of-work block is
 allowed at the minimum difficulty. That is what makes a restart with a CPU
 possible. The same rule exists for proof-of-stake.
 
-Before v0.9.0.0 that reset could fail with a division by zero
+Before v0.9.0.1 that reset could fail with a division by zero
 (`CBigNum::operator/ : BN_div failed` in `debug.log`), which made mining
 impossible after a pause. Mined blocks made right after such a pause are only
-understood by v0.9.0.0 and later.
+understood by v0.9.0.1 and later.
 
 Testing
 -------
